@@ -13,6 +13,7 @@ amp = ModuleType("amp")
 amp.__path__ = [str(Path(__file__).resolve().parents[1] / "source/rl_training/rl_training/rsl_rl")]
 with patch.dict(sys.modules, {"amp": amp}):
     from amp.datasets.motion_loader import Dataset_Loader
+    from amp.utils import quaternion_slerp
 
 
 class MotionLoaderTest(unittest.TestCase):
@@ -40,6 +41,21 @@ class MotionLoaderTest(unittest.TestCase):
         loader = self.load_clip([0.0])
         frames = loader.get_full_frame_at_time_batch(torch.tensor([0]), torch.tensor([0.0]))
         torch.testing.assert_close(frames, loader.trajectories_full[0])
+
+    def test_interpolated_rotations_preserve_singleton_batch_axes(self):
+        start = torch.tensor([0., 0., 0., 1.]).repeat(2, 1, 3, 1)
+        end = torch.tensor([0., 0., 1., 0.]).repeat(2, 1, 3, 1)
+        fraction = torch.tensor([0., 0.5, 1.]).reshape(1, 1, 3, 1).repeat(2, 1, 1, 1)
+        end[1] = start[1]
+
+        result = quaternion_slerp(start, end, fraction)
+
+        self.assertEqual(result.shape, start.shape)
+        torch.testing.assert_close(result[0, 0, 0], start[0, 0, 0])
+        torch.testing.assert_close(result[0, 0, 2], end[0, 0, 2])
+        torch.testing.assert_close(result[1], start[1])
+        expected = torch.tensor([0., 0., math.sqrt(0.5), math.sqrt(0.5)])
+        torch.testing.assert_close(result[0, 0, 1], expected)
 
     def test_interpolated_rotation(self):
         loader = self.load_clip([0.0, math.pi])
